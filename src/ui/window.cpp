@@ -235,13 +235,14 @@ int llm::run()
 		console += chunk;
 		if
 		(
-			console.find("server is listening") != std::string::npos
+			console.find("listening on") != std::string::npos
+			|| console.find("server is listening") != std::string::npos
 			|| console.find("server is ready") != std::string::npos
 			|| console.find("all slots are idle") != std::string::npos
 		) ready = true;
 
 		pending += chunk;
-		if(console.size()>500000)
+		if(console.size() > 500000)
 			console.erase(0, console.size() - 400000);
 		size_t end;
 		while((end = pending.find('\n')) != std::string::npos)
@@ -274,8 +275,9 @@ int llm::run()
 		ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.75f, 1.0f), "LOCAL / LLM MANAGER");
 
 		const bool running = process.running();
-		const char* status = running ? (ready ? "SERVER READY" : "STARTING / LOADING") :
-			(launched ? "SERVER EXITED" : "SERVER STOPPED");
+		const char* status = running
+			? (ready ? "SERVER READY" : "STARTING / LOADING")
+			: (launched ? "SERVER EXITED" : "SERVER STOPPED");
 		ImVec4 statusColor = running
 			? (ready ? ImVec4(0.25f, 0.9f, 0.55f, 1.0f) : ImVec4(1.0f, 0.75f, 0.25f, 1.0f))
 			: (launched ? ImVec4(1.0f, 0.4f, 0.35f, 1.0f) : ImVec4(0.65f, 0.7f, 0.75f, 1.0f));
@@ -291,10 +293,10 @@ int llm::run()
 
 		const float sidebarWidth = 280.0f;
 		const float spacing = ImGui::GetStyle().ItemSpacing.y;
-		const float hardwareHeight = ImGui::GetTextLineHeightWithSpacing() * 7
-			+ ImGui::GetStyle().WindowPadding.y * 2 + ImGui::GetFrameHeight();
-		const float upper = std::max(hardwareHeight + spacing + 145.0f,
-			ImGui::GetContentRegionAvail().y * 0.65f);
+		const float hardwareHeight =
+			7.0f * ImGui::GetTextLineHeightWithSpacing() + 2.0f * ImGui::GetStyle().WindowPadding.y
+			+ ImGui::GetFrameHeight() + ImGui::GetFrameHeightWithSpacing();
+		const float upper = std::max(hardwareHeight + spacing + 145.0f, ImGui::GetContentRegionAvail().y * 0.65f);
 		const float modelsHeight = upper - hardwareHeight - spacing;
 
 		ImGui::BeginGroup();
@@ -309,7 +311,7 @@ int llm::run()
 
 		ImGui::Separator();
 
-		ImGui::BeginChild("list", ImVec2(0, 0), 0);
+		ImGui::BeginChild("list", ImVec2(0.0f, 0.0f), 0);
 		for(std::string& m: models)
 		{
 			if(ImGui::Selectable(m.c_str(), p["model"] == m))
@@ -331,28 +333,109 @@ int llm::run()
 
 		ImGui::BeginChild("Hardware", ImVec2(sidebarWidth, hardwareHeight), ImGuiChildFlags_Borders);
 		ImGui::TextUnformatted("Hardware usage");
-		ImGui::Separator();
-		ImGui::TextWrapped("GPU: %s",hw.gpu.c_str());
-		ImGui::Text("RAM: %.1f GiB (%.1f available)",hw.ram,hw.available);
-		ImGui::Text("%s: %.1f GiB", hw.unified ? "Unified GPU budget" : "GPU memory", hw.vram);
 
-		if(hw.usedVram >= 0 && hw.vram > 0)
+		ImGui::Separator();
+
+		if(hw.ram > 0.0 && hw.available >= 0.0)
 		{
-			ImGui::Text("Dedicated usage: %.2f GiB", hw.usedVram);
-			ImGui::ProgressBar(float(std::clamp(hw.usedVram / hw.vram, 0.0, 1.0)), ImVec2(-1, 0));
+			const double usedRam = std::clamp(hw.ram - hw.available, 0.0, hw.ram);
+			const float ramUsage = static_cast<float>(usedRam / hw.ram);
+			ImGui::Text("RAM: %.1f / %.1f GiB", usedRam, hw.ram);
+			ImGui::ProgressBar(ramUsage, ImVec2(-1.0f, 0.0f));
 		}
 		else
-			ImGui::TextDisabled("Live GPU usage unavailable");
+		{
+			ImGui::TextDisabled("Live RAM usage unavailable");
+		}
+
+		ImGui::Separator();
+
+		ImGui::TextWrapped("GPU: %s", hw.gpu.c_str());
+		if(hw.usedVram >= 0.0 && hw.vram > 0.0)
+		{
+			ImGui::Text("VRAM usage: %.2f / %.1f GiB", hw.usedVram, hw.vram);
+			ImGui::ProgressBar(std::clamp(static_cast<float>(hw.usedVram / hw.vram), 0.0f, 1.0f), ImVec2(-1.0f, 0.0f));
+		}
+		else
+		{
+			ImGui::TextDisabled("Live GPU usage unavailable.");
+		}
 		ImGui::EndChild();
 		ImGui::EndGroup();
+
 		ImGui::SameLine();
+
 		ImGui::BeginChild("Settings", ImVec2(0, upper), ImGuiChildFlags_Borders);
-		ImGui::TextWrapped("%s",p["model"].c_str());
-		ImGui::Text("%s | %.2f GiB | %llu layers | train ctx %llu",meta.architecture.c_str(),meta.bytes/1073741824.,(unsigned long long)meta.layers,(unsigned long long)meta.context);
+
+		bool active = process.running();
+		ImGui::BeginDisabled(active);
+		if(ImGui::Button("Start server") && start_server(process, p, f, error))
+		{
+			console.clear();
+			pending.clear();
+			promptSpeed = genSpeed = "--";
+			ready = false;
+			launched = true;
+		}
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::BeginDisabled(!active);
+		if(ImGui::Button("Stop"))
+		{
+			process.stop();
+			launched = false;
+			ready = false;
+		}
+		ImGui::SameLine();
+		if(ImGui::Button("Restart"))
+		{
+			process.stop();
+			launched = false;
+			ready = false;
+			if(start_server(process, p, f, error))
+			{
+				console.clear();
+				pending.clear();
+				promptSpeed = genSpeed = "--";
+				ready = false;
+				launched = true;
+			}
+		}
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		if(ImGui::Button("Copy command"))
+		{
+			try
+			{
+				std::vector<std::string> launchArgs = launch_arguments(p, f, error);
+				if(error.empty())
+					ImGui::SetClipboardText(preview(executable(p), launchArgs).c_str());
+			}
+			catch(const std::exception& e)
+			{
+				error=e.what();
+			}
+		}
+		if(!error.empty())
+			ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1.0f), "%s", error.c_str());
+
+		ImGui::Separator();
+
+		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.35f, 0.85f, 0.75f, 1.0f));
+		ImGui::TextWrapped("%s", p["model"].empty() ? "No model selected" : p["model"].c_str());
+		ImGui::PopStyleColor();
+		ImGui::Text
+		(
+			"%s | %.2f GiB | %llu layers | train ctx %llu",
+			meta.architecture.c_str(),
+			meta.bytes / 1073741824.0f,
+			static_cast<uint64_t>(meta.layers),
+			static_cast<uint64_t>(meta.context)
+		);
 
 		if(!meta.error.empty())
 			ImGui::TextWrapped("Metadata: %s",meta.error.c_str());
-		if(ImGui::BeginCombo("Profile",p["profile"].c_str()))
+		if(ImGui::BeginCombo("Profile", p["profile"].c_str()))
 		{
 			for(auto& [name, fields]: config.profiles)
 			{
@@ -367,15 +450,35 @@ int llm::run()
 			}
 			ImGui::EndCombo();
 		}
-		parameter("New profile name",profileName,"Name for a reusable configuration. Blank updates selected profile.");
-		if(ImGui::Button("Save named profile"))
+
+		const float saveButtonWidth =
+			ImGui::CalcTextSize("Save named profile").x + 2.0f * ImGui::GetStyle().FramePadding.x;
+		if(ImGui::BeginTable("ProfileSave", 2, ImGuiTableFlags_NoPadOuterX))
 		{
-			std::string name = profileName.empty() ? p["profile"] : profileName;
-			config.profiles[name] = f;
-			p["profile"] = name;
-			save_session(config, f, error);
+			ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch);
+			ImGui::TableSetupColumn("Save", ImGuiTableColumnFlags_WidthFixed, saveButtonWidth);
+
+			ImGui::TableNextColumn();
+			parameter
+			(
+				"New profile name", profileName,
+				"Name for a reusable configuration. Leave it blank to update selected profile."
+			);
+
+			ImGui::TableNextColumn();
+			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetTextLineHeightWithSpacing());
+			if(ImGui::Button("Save named profile"))
+			{
+				std::string name = profileName.empty() ? p["profile"] : profileName;
+
+				config.profiles[name] = f;
+				p["profile"] = name;
+
+				save_session(config, f, error);
+			}
+			ImGui::EndTable();
 		}
-		ImGui::SameLine();
+
 		if(ImGui::Button("Save model settings") && !p["model"].empty())
 		{
 			config.models[p["model"]] = f;
@@ -385,6 +488,9 @@ int llm::run()
 		ImGui::SameLine();
 		if(ImGui::Button("Reset fields"))
 			f = defaults();
+
+		ImGui::Separator();
+
 		if(ImGui::BeginTabBar("tabs"))
 		{
 			if(ImGui::BeginTabItem("General"))
@@ -459,63 +565,16 @@ int llm::run()
 			ImGui::EndTabBar();
 		}
 
-		bool active=process.running();
-		ImGui::BeginDisabled(active);
-		if(ImGui::Button("Start server") && start_server(process, p, f, error))
-		{
-			console.clear(); pending.clear(); promptSpeed = genSpeed = "--";
-			ready = false;
-			launched = true;
-		}
-		ImGui::EndDisabled();
-		ImGui::SameLine();
-		ImGui::BeginDisabled(!active);
-		if(ImGui::Button("Stop"))
-		{
-			process.stop();
-			launched = false;
-			ready = false;
-		}
-		ImGui::SameLine();
-		if(ImGui::Button("Restart"))
-		{
-			process.stop();
-			launched = false;
-			ready = false;
-			if(start_server(process, p, f, error))
-			{
-				console.clear(); pending.clear(); promptSpeed = genSpeed = "--";
-			ready = false;
-			launched = true;
-			}
-		}
-		ImGui::EndDisabled();
-		ImGui::SameLine();
-		if(ImGui::Button("Copy command"))
-		{
-			try
-			{
-				std::vector<std::string> launchArgs = launch_arguments(p, f, error);
-				if(error.empty())
-					ImGui::SetClipboardText(preview(executable(p),launchArgs).c_str());
-			}
-			catch(const std::exception& e)
-			{
-				error=e.what();
-			}
-		}
-		if(!error.empty())
-			ImGui::TextColored(ImVec4(1,.5f,.4f,1), "%s", error.c_str());
 		ImGui::EndChild();
 
-		ImGui::Text("Server console | Prompt: %s t/s | Generation: %s t/s",promptSpeed.c_str(),genSpeed.c_str());
+		ImGui::Text("Server console | Prompt: %s t/s | Generation: %s t/s", promptSpeed.c_str(), genSpeed.c_str());
 		ImGui::SameLine();
 		if(ImGui::Button("Clear"))
 			console.clear();
 		ImGui::SameLine();
 		if(ImGui::Button("Copy log"))
 			ImGui::SetClipboardText(console.c_str());
-		ImGui::BeginChild("Console",ImVec2(0,0),ImGuiChildFlags_Borders);
+		ImGui::BeginChild("Console", ImVec2(0, 0), ImGuiChildFlags_Borders);
 		bool bottom = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 5;
 		ImGui::TextUnformatted(console.c_str());
 		if(bottom && !chunk.empty())
