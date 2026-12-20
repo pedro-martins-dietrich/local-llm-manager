@@ -5,8 +5,9 @@ A lightweight, cross-platform desktop application for configuring, launching and
 
 ## Features
 
-- Automatic GGUF model discovery and metadata extraction.
+- Easy to understand UI to launch llama-server.
 - Configurable llama-server parameters with contextual tooltips.
+- Automatic GGUF model discovery and metadata extraction.
 - Named configuration profiles and per-model settings.
 - Server lifecycle management and live console output.
 - CPU, RAM, GPU and VRAM monitoring.
@@ -14,6 +15,8 @@ A lightweight, cross-platform desktop application for configuring, launching and
 - Prompt processing and token generation statistics.
 - Persistent application preferences.
 - Generated server command preview and clipboard support.
+- Status check on MCP servers.
+
 
 ## Requirements
 
@@ -30,15 +33,17 @@ Third-party dependencies are automatically installed through vcpkg in manifest m
 - Native File Dialog Extended
 - libcurl
 
-## Building
 
-Ensure `VCPKG_ROOT` points to your vcpkg installation.
-It is recommended to create the environment variable `VCPKG_TOOLCHAIN` with the value `$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake`.
+## UI Overview
 
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_TOOLCHAIN"
-cmake --build build --config Release --parallel
-```
+![Printscreen of the user interface](/resources/images/program_printscreen.png)
+
+- Top: Status of the llama-server and MCP servers;
+- Left column, top panel: LLM models selection;
+- Left column, bottom panel: Hardware monitoring;
+- Main panel: llama-server control, profile management, configurations;
+- Bottom: llama-server logs.
+
 
 ## Usage
 
@@ -49,11 +54,24 @@ cmake --build build --config Release --parallel
 5. Start the server.
 6. Connect an OpenAI-compatible client to `http://127.0.0.1:8080`, or the configured address.
 
+
+## Building
+
+Ensure `VCPKG_ROOT` points to your vcpkg installation.
+It is recommended to create the environment variable `VCPKG_TOOLCHAIN` with the value `$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake`.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_TOOLCHAIN"
+cmake --build build --config Release --parallel
+```
+
+
 ## Testing
 
 ```sh
 ctest --test-dir build -C Release --output-on-failure
 ```
+
 
 ## Installation
 
@@ -71,6 +89,7 @@ cpack --config build/CPackConfig.cmake -C Release -G ZIP
 
 On Windows, an installer can also be generated using the NSIS generator, provided NSIS is installed.
 
+
 ## Project Structure
 
 ```text
@@ -84,6 +103,7 @@ src/
 tests/           # Automated tests
 resources/       # Application resources
 ```
+
 
 ## Notes
 
