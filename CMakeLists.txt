@@ -13,7 +13,8 @@ find_package(OpenGL REQUIRED)
 find_package(Threads REQUIRED)
 
 
-file(GLOB_RECURSE SRC_FILES "src/**.cpp")
+file(GLOB_RECURSE SRC_FILES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "src/*.cpp")
+list(FILTER SRC_FILES EXCLUDE REGEX "^src/platform/tray/")
 add_executable(LocalLLMManager ${SRC_FILES})
 
 target_include_directories(LocalLLMManager PRIVATE src)
@@ -49,6 +50,8 @@ if(BUILD_TESTING)
     target_link_libraries(service_monitor_test PRIVATE CURL::libcurl Threads::Threads)
     add_test(NAME service_monitor COMMAND service_monitor_test)
 endif()
+
+include("${CMAKE_CURRENT_SOURCE_DIR}/src/platform/tray/tray.cmake")
 
 include(GNUInstallDirs)
 install(TARGETS LocalLLMManager RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} BUNDLE DESTINATION .)

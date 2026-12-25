@@ -22,6 +22,7 @@
 #include "platform/process.hpp"
 #include "platform/system.hpp"
 #include "platform/window_style.hpp"
+#include "platform/tray/tray.hpp"
 #include "ui/services_panel.hpp"
 
 namespace fs = std::filesystem;
@@ -161,6 +162,10 @@ int llm::run()
 	glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
 	glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
 	glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);
+
+	#ifdef _WIN32
+		glfwWindowHint(GLFW_WIN32_KEYBOARD_MENU, GLFW_TRUE);
+	#endif
 	#ifdef __APPLE__
 		glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT,GL_TRUE);
 	#endif
@@ -213,10 +218,14 @@ int llm::run()
 
 	std::regex speed(R"(([0-9]+(?:\.[0-9]+)?)\s+tokens per second)");
 
+	tray::initialize(w);
+
 	while(!glfwWindowShouldClose(w))
 	{
 		glfwWaitEventsTimeout(0.05);
 		serviceMonitor.tick();
+
+		tray::update();
 
 		auto now = std::chrono::steady_clock::now();
 		if(now-last>std::chrono::seconds(2))
@@ -264,6 +273,9 @@ int llm::run()
 		devices += probe.drain();
 		if(devices.size() > 100000)
 			devices.erase(0, devices.size() - 100000);
+
+		if(tray::hidden()) continue;
+
 		ImGui_ImplOpenGL3_NewFrame();
 		ImGui_ImplGlfw_NewFrame();
 
@@ -272,7 +284,20 @@ int llm::run()
 		ImGui::SetNextWindowPos(vp->Pos);
 		ImGui::SetNextWindowSize(vp->Size);
 		ImGui::Begin("Manager", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-		ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.75f, 1.0f), "LOCAL / LLM MANAGER");
+
+		const float trayRight = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+		const float trayWidth = ImGui::CalcTextSize("Minimize to tray").x + 2.0f * ImGui::GetStyle().FramePadding.x;
+
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.75f, 1.0f), "LOCAL LLM MANAGER");
+		if(trayRight - trayWidth >= ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + ImGui::GetStyle().ItemSpacing.x)
+			ImGui::SameLine(trayRight - trayWidth);
+
+		if(ImGui::Button("Minimize to tray", ImVec2(trayWidth, 0.0f)))
+			tray::requestHide();
+
+		if(tray::error())
+			ImGui::TextWrapped("%s", tray::error());
 
 		const bool running = process.running();
 		const char* status = running
@@ -610,6 +635,8 @@ int llm::run()
 	p["width"] = std::to_string(width);
 	p["height"] = std::to_string(height);
 	save_session(config, f, error);
+
+	tray::shutdown();
 
 	ImGui_ImplOpenGL3_Shutdown();
 	ImGui_ImplGlfw_Shutdown();
